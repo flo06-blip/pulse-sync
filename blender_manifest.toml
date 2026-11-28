@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "pulse_sync"
+version = "1.1.0"
+name = "Pulse Sync"
+tagline = "Anime n'importe quelle propriete sur le rythme d'une musique"
+maintainer = "Florian"
+type = "add-on"
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+tags = ["Animation", "Sequencer"]
+
+[permissions]
+files = "Lecture des fichiers audio a analyser"
