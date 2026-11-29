@@ -15,7 +15,7 @@ Tout est live dans le viewport, puis "Baker" ecrit de vraies keyframes.
 bl_info = {
     "name": "Pulse Sync",
     "author": "Florian",
-    "version": (1, 1, 0),
+    "version": (1, 2, 0),
     "blender": (4, 2, 0),
     "location": "Vue 3D > Sidebar (N) > Pulse Sync  |  Clic droit sur une propriete",
     "description": "Anime n'importe quelle propriete sur le BPM ou l'audio, puis bake en keyframes",
@@ -78,16 +78,46 @@ def _redraw_all():
 # Analyse audio
 # ---------------------------------------------------------------------------
 
-def load_samples(path):
-    """Retourne (mono float32, samplerate) via audaspace (module aud de Blender)."""
-    import aud
-
-    snd = aud.Sound(bpy.path.abspath(path))
-    rate = int(snd.specs[0])
-    data = np.asarray(snd.data(), dtype=np.float32)
-    if data.ndim > 1:
-        data = data.mean(axis=1)
+def _load_wav(path):
+    """Lecture WAV sans audaspace (secours)."""
+    import wave
+    with wave.open(path, "rb") as w:
+        ch, width, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+        raw = w.readframes(n)
+    if width == 1:
+        data = (np.frombuffer(raw, np.uint8).astype(np.float32) - 128.0) / 128.0
+    elif width == 2:
+        data = np.frombuffer(raw, "<i2").astype(np.float32) / 32768.0
+    elif width == 3:
+        b = np.frombuffer(raw, np.uint8).reshape(-1, 3).astype(np.int32)
+        v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+        v = np.where(v >= 1 << 23, v - (1 << 24), v)
+        data = v.astype(np.float32) / float(1 << 23)
+    else:
+        data = np.frombuffer(raw, "<i4").astype(np.float32) / 2147483648.0
+    if ch > 1:
+        data = data.reshape(-1, ch).mean(axis=1)
     return data.astype(np.float32), rate
+
+
+def load_samples(path):
+    """Retourne (mono float32, samplerate). Utilise audaspace (tous formats),
+    ou une lecture WAV directe si audaspace n'est pas disponible."""
+    full = bpy.path.abspath(path)
+    try:
+        import aud
+    except ImportError:
+        aud = None
+    if aud is not None:
+        snd = aud.Sound(full)
+        rate = int(snd.specs[0])
+        data = np.asarray(snd.data(), dtype=np.float32)
+        if data.ndim > 1:
+            data = data.mean(axis=1)
+        return data.astype(np.float32), rate
+    if full.lower().endswith(".wav"):
+        return _load_wav(full)
+    raise RuntimeError("Décodeur audio indisponible : convertis le fichier en WAV")
 
 
 def compute_signals(samples, rate, fps, band):
@@ -748,14 +778,17 @@ class PULSE_OT_analyze(Operator):
 
     def execute(self, context):
         inp = _active_input(context)
-        context.window.cursor_set("WAIT")
+        win = context.window
+        if win:
+            win.cursor_set("WAIT")
         try:
             n = analyze_input(context.scene, inp)
         except Exception as e:
             self.report({"ERROR"}, f"Analyse impossible : {e}")
             return {"CANCELLED"}
         finally:
-            context.window.cursor_set("DEFAULT")
+            if win:
+                win.cursor_set("DEFAULT")
         hits = get_hits(context.scene, inp)
         self.report({"INFO"}, f"{n} frames analysees, {len(hits)} impacts")
         apply_scene(context.scene)

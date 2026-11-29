@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "pulse_sync"
-version = "1.1.0"
+version = "1.2.0"
 name = "Pulse Sync"
 tagline = "Anime n'importe quelle propriete sur le rythme d'une musique"
 maintainer = "Florian"
